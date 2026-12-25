@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="mr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>SARVESH Solar Industries | Password Reset</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, -apple-system, "Noto Sans Devanagari", sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 22px; background: #f2f5fa; color: #172033; }
+    main { width: 100%; max-width: 440px; background: white; border: 1px solid #e2e8f0; border-radius: 18px; padding: 26px; box-shadow: 0 14px 40px rgba(20,35,60,.08); }
+    h1 { margin: 0 0 6px; font-size: 23px; }
+    .sub { margin: 0 0 22px; color: #64748b; font-size: 14px; }
+    label { display: block; margin: 15px 0 7px; font-size: 14px; font-weight: 650; }
+    input { width: 100%; padding: 13px 14px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 16px; }
+    input:focus { outline: 3px solid #dbeafe; border-color: #2563eb; }
+    button { width: 100%; margin-top: 20px; padding: 13px; border: 0; border-radius: 10px; background: #123b66; color: white; font-size: 16px; font-weight: 700; }
+    button:disabled { opacity: .55; }
+    #status { margin-top: 16px; padding: 12px; border-radius: 10px; font-size: 14px; display: none; white-space: pre-wrap; }
+    #status.info { display:block; background:#eff6ff; color:#1e40af; }
+    #status.error { display:block; background:#fef2f2; color:#991b1b; }
+    #status.success { display:block; background:#ecfdf5; color:#065f46; }
+    .hint { margin-top: 15px; color:#64748b; font-size:12px; line-height:1.5; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>SARVESH Solar Industries</h1>
+    <p class="sub">पासवर्ड बदला · Reset your password</p>
+
+    <form id="resetForm" hidden>
+      <label for="password">नवीन पासवर्ड / New password</label>
+      <input id="password" type="password" minlength="12" autocomplete="new-password" required>
+      <label for="confirm">पासवर्ड पुन्हा टाका / Confirm password</label>
+      <input id="confirm" type="password" minlength="12" autocomplete="new-password" required>
+      <button id="submitBtn" type="submit">पासवर्ड अपडेट करा / Update password</button>
+    </form>
+
+    <div id="status" class="info" role="status" aria-live="polite">Recovery link तपासत आहे… / Verifying recovery link…</div>
+    <p class="hint">पासवर्ड किमान 12 अक्षरांचा असावा. हा पेज फक्त Supabase recovery session द्वारे आलेल्या वापरकर्त्यासाठी आहे.</p>
+  </main>
+
+  <script type="module">
+    import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+    const SUPABASE_URL = "https://sicctlobxuswekeiqjqi.supabase.co";
+    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_PiPIwqS8woA4WVPHrNLhBQ_mtlopr6B";
+
+    // Supabase Dashboard-generated /auth/v1/verify recovery links use the
+    // browser redirect flow. Use implicit flow here; PKCE requires a verifier
+    // created in the same browser when resetPasswordForEmail() was initiated.
+    const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+      auth: {
+        flowType: "implicit",
+        detectSessionInUrl: true,
+        persistSession: true,
+        autoRefreshToken: true
+      }
+    });
+
+    const form = document.getElementById("resetForm");
+    const statusBox = document.getElementById("status");
+    const submitBtn = document.getElementById("submitBtn");
+    let recoveryVerified = false;
+
+    function showStatus(message, type = "info") {
+      statusBox.textContent = message;
+      statusBox.className = type;
+    }
+
+    function showRecoveryForm() {
+      recoveryVerified = true;
+      form.hidden = false;
+      showStatus("Recovery link verified. नवीन पासवर्ड सेट करा.", "success");
+    }
+
+    // Register early so the PASSWORD_RECOVERY event is not missed while the
+    // Supabase client processes the URL fragment during initialization.
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY" && session) showRecoveryForm();
+    });
+
+    async function checkRecoverySession() {
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+
+        // The recovery event is preferred. This fallback also supports a valid
+        // session already persisted after the callback was processed.
+        if (data.session) {
+          const urlHasRecoveryMarker = window.location.hash.includes("type=recovery");
+          if (urlHasRecoveryMarker || recoveryVerified) {
+            showRecoveryForm();
+            return;
+          }
+        }
+
+        if (!recoveryVerified) {
+          showStatus(
+            "Recovery session सापडले नाही. नवीन reset link मागवा आणि ईमेलमधील लिंक थेट या browser मध्ये उघडा.\nNo valid recovery session found. Request a fresh reset link and open the email link directly in this browser.",
+            "error"
+          );
+        }
+      } catch (err) {
+        showStatus("Link verification failed: " + (err?.message || "Unknown error"), "error");
+      }
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!recoveryVerified) {
+        showStatus("Recovery session verify झालेली नाही. कृपया नवीन reset link उघडा.", "error");
+        return;
+      }
+
+      const password = document.getElementById("password").value;
+      const confirm = document.getElementById("confirm").value;
+      if (password.length < 12) {
+        showStatus("पासवर्ड किमान 12 अक्षरांचा असावा. / Password must be at least 12 characters.", "error");
+        return;
+      }
+      if (password !== confirm) {
+        showStatus("दोन्ही पासवर्ड जुळत नाहीत. / Passwords do not match.", "error");
+        return;
+      }
+
+      submitBtn.disabled = true;
+      showStatus("पासवर्ड अपडेट करत आहे… / Updating password…");
+      try {
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+
+        // Record a client-confirmed audit event only after Supabase Auth
+        // confirms updateUser() succeeded. This is not an independent Auth attestation.
+        const { data: auditData, error: auditError } = await supabase.functions.invoke(
+          "record-credential-reset",
+          { body: {} }
+        );
+
+        await supabase.auth.signOut({ scope: "local" });
+        form.hidden = true;
+        if (auditError || !auditData?.recorded) {
+          showStatus(
+            "पासवर्ड बदलला आहे; मात्र audit नोंद पूर्ण झाली नाही. कृपया Admin ला कळवा.\nPassword was updated, but the audit record could not be confirmed. Please notify an Admin.",
+            "error"
+          );
+        } else {
+          showStatus(
+            "पासवर्ड यशस्वीरीत्या बदलला आणि audit नोंद झाली. आता नवीन पासवर्डने लॉगिन करा.\nPassword updated successfully and the audit event was recorded. Please sign in with your new password.",
+            "success"
+          );
+        }
+      } catch (err) {
+        showStatus("Password update failed: " + (err?.message || "Unknown error"), "error");
+        submitBtn.disabled = false;
+      }
+    });
+
+    await checkRecoverySession();
+  </script>
+</body>
+</html>
